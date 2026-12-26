@@ -693,7 +693,25 @@
 
     const peerConnections = new Map();
     const peerBlocks = new Map();
-    const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+    let rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+    async function loadIceServers() {
+      try {
+        const response = await fetch('/api/turn-servers');
+        if (!response.ok) {
+          throw new Error(`TURN configuration request failed: ${response.status}`);
+        }
+
+        const data = await response.json();
+        if (!Array.isArray(data.iceServers) || data.iceServers.length === 0) {
+          throw new Error('Invalid ICE server configuration');
+        }
+
+        rtcConfig = { iceServers: data.iceServers };
+      } catch (error) {
+        console.warn('Using STUN fallback:', error.message);
+      }
+    }
 
     // DOM Elements
     const entryModal = document.getElementById('entryModal');
@@ -849,6 +867,7 @@
       selfAvatarFallback.innerHTML = getAvatarMarkup(customAvatarBase64 || selectedAvatarKey);
 
       try {
+        await loadIceServers();
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         attachVoiceDetector(localStream, selfAvatarFallback, true);
 
