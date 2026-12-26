@@ -1,13 +1,20 @@
 {
   "name": "voice-app",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Real-time voice, video and text collaboration using WebRTC, Socket.IO and Express.",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node server.js",
+    "check": "node --check server.js"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "webrtc",
+    "socket.io",
+    "real-time",
+    "voice-chat",
+    "video-chat"
+  ],
+  "author": "Pallavi Karna",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
