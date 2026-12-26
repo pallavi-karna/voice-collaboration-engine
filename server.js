@@ -27,7 +27,7 @@ app.get('/api/turn-servers', async (_req, res) => {
       `https://${appName}.metered.live/api/v1/turn/credentials`
     );
     endpoint.searchParams.set('apiKey', apiKey);
-    endpoint.searchParams.set('region', 'india');
+    // Let Metered use the credential's configured/default region.
 
     const response = await fetch(endpoint);
     if (!response.ok) {
