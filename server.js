@@ -6,8 +6,16 @@ const { Server } = require('socket.io');
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
-  cors: { origin: process.env.CLIENT_ORIGIN || '*' },
+  // The browser client is served by this same origin; do not enable wildcard CORS.
   maxHttpBufferSize: 1e6
+});
+
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  next();
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
@@ -50,6 +58,7 @@ app.use((_req, res) => res.status(404).sendFile(path.join(__dirname, 'public', '
 
 // Active room membership is intentionally in memory; rooms reset when the server restarts.
 const activeRooms = new Map();
+const MAX_ROOM_SIZE = 8;
 
 function leaveCurrentRoom(socket) {
   const roomId = socket.data.roomId;
@@ -76,19 +85,27 @@ io.on('connection', (socket) => {
       .replace(/[^A-Z0-9_-]/g, '')
       .slice(0, 32) || 'MAIN-ROOM';
     const cleanName = String(payload.username || 'Anonymous')
+      .replace(/[\\u0000-\\u001F\\u007F]/g, '')
       .trim()
       .slice(0, 24) || 'Anonymous';
-    const avatar = typeof payload.avatar === 'string' && payload.avatar.length <= 400000
+    const avatar = typeof payload.avatar === 'string' &&
+      payload.avatar.length <= 400000 &&
+      /^(OPERATOR|[A-Z0-9_-]+|data:image\\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+)$/.test(payload.avatar)
       ? payload.avatar
       : null;
+
+    if (!activeRooms.has(roomId)) activeRooms.set(roomId, new Map());
+    const roomUsers = activeRooms.get(roomId);
+    if (roomUsers.size >= MAX_ROOM_SIZE) {
+      if (roomUsers.size === 0) activeRooms.delete(roomId);
+      socket.emit('room-error', { message: 'This room is full. Try another room.' });
+      return;
+    }
 
     const userProfile = { id: socket.id, name: cleanName, avatar };
     socket.data.roomId = roomId;
     socket.data.userName = cleanName;
     socket.join(roomId);
-
-    if (!activeRooms.has(roomId)) activeRooms.set(roomId, new Map());
-    const roomUsers = activeRooms.get(roomId);
     const existingPeers = [...roomUsers.values()];
 
     roomUsers.set(socket.id, userProfile);
@@ -98,7 +115,8 @@ io.on('connection', (socket) => {
 
   socket.on('signal', (data = {}) => {
     const roomId = socket.data.roomId;
-    if (!roomId || typeof data.target !== 'string' || !data.signal) return;
+    if (!roomId || typeof data.target !== 'string' ||
+      !data.signal || typeof data.signal !== 'object' || Array.isArray(data.signal)) return;
 
     // Only relay WebRTC signalling to a peer in the sender's current room.
     const roomUsers = activeRooms.get(roomId);
