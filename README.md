@@ -1,76 +1,106 @@
 # Voice Collaboration Engine
 
-A browser-based real-time collaboration application with room-based voice/video communication and text chat. The project uses **WebRTC** for peer-to-peer media, **Socket.IO** for room coordination and signalling, and **Node.js + Express** to serve the application.
+A browser-based real-time collaboration app for small rooms. Participants can join a shared room, talk using peer-to-peer WebRTC audio, optionally share video, and exchange text messages.
+
+**Live demo:** [https://voice-collaboration-engine.onrender.com](https://voice-collaboration-engine.onrender.com)  
+**Repository:** [pallavi-karna/voice-collaboration-engine](https://github.com/pallavi-karna/voice-collaboration-engine)
+
+> The Render URL is deployed. The multi-device media flow should be tested before treating the demo as fully verified.
 
 ## Features
 
-- Create a room or join an existing room using a room code.
-- Share a room link with another participant.
-- Peer-to-peer audio communication through WebRTC.
+- Create a room or join with a room code.
+- Share a room URL to invite participants.
+- Peer-to-peer audio using WebRTC.
 - Optional camera sharing.
-- In-room text chat through Socket.IO.
-- Mute/unmute microphone and start/stop camera controls.
-- Built-in avatar selection and custom avatar upload.
-- Active room membership and peer-disconnect notifications.
+- Room text chat using Socket.IO.
+- Microphone mute/unmute and camera start/stop controls.
+- Built-in avatars and custom avatar upload.
+- Peer join/leave notifications.
+- HTTP health endpoint at `/health`.
+- Optional TURN ICE configuration through Metered environment variables (see [TURN setup](#optional-turn-setup)).
 
-## Technology stack
+## Screenshots
 
-| Technology | Purpose |
+Screenshots are intentionally not embedded yet. Add current screenshots of the entry screen, an active room with two participants, and the chat panel after verifying the live demo. Avoid using mockups as proof of working functionality.
+
+## Tech stack
+
+| Technology | Role |
 |---|---|
-| Node.js | JavaScript runtime for the server |
-| Express.js | Serves the web client and health endpoint |
-| Socket.IO | Room events, chat messages and WebRTC signalling |
-| WebRTC | Peer-to-peer audio/video streams |
-| HTML, CSS, JavaScript | Browser interface and client-side logic |
+| Node.js | Server runtime |
+| Express 5 | Static file hosting and HTTP endpoints |
+| Socket.IO 4 | Room events, chat, and WebRTC signalling |
+| WebRTC | Peer-to-peer audio/video |
+| HTML, CSS, JavaScript | Browser interface and client logic |
+| Render | Web service hosting |
+
+## Architecture
+
+```text
+Browser A  <----- Socket.IO signalling ----->  Node.js / Express / Socket.IO
+    |                                                |
+    +------------ WebRTC media ----------------------+
+    |
+Browser B
+
+HTTP: browser loads public/ and calls /health or /api/turn-servers
+```
+
+1. Express serves the browser application from `public/`.
+2. A participant creates or joins a room. The browser requests microphone access and sends a `join-room` event.
+3. Socket.IO maintains active room membership in an in-memory map and notifies room members when peers join or leave.
+4. Participants exchange WebRTC offers, answers, and ICE candidates through Socket.IO.
+5. Audio/video streams flow peer-to-peer after negotiation. Socket.IO carries room chat messages.
 
 ## Run locally
 
-**Requirements:** Node.js 18 or later and npm.
+**Requirements:** Node.js 18 or later and npm. Use `npm ci` to install the exact dependency tree recorded in the lockfile.
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/pallavi-karna/voice-collaboration-engine.git
-   cd voice-collaboration-engine
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Start the server:
-   ```bash
-   npm start
-   ```
-4. Open [http://localhost:5000](http://localhost:5000).
+```bash
+git clone https://github.com/pallavi-karna/voice-collaboration-engine.git
+cd voice-collaboration-engine
+npm install
+npm start
+```
 
-Use two browser windows or two devices to test room joining, chat and media connections. Allow microphone/camera permissions when prompted.
+Open [http://localhost:5000](http://localhost:5000). Use two browser windows or two devices to test room joining, chat, and media. Allow microphone/camera permissions when prompted.
 
-## How it works
+Run the syntax check:
 
-1. Express serves the static client from the `public` directory.
-2. A participant creates or joins a room. The browser requests microphone permission and emits a `join-room` event through Socket.IO.
-3. The server tracks active room members in an in-memory `Map` and notifies participants when peers join or leave.
-4. Peers exchange WebRTC offers, answers and ICE candidates through Socket.IO signalling events.
-5. After negotiation, audio/video media flows peer-to-peer using WebRTC. Socket.IO also relays room chat messages.
+```bash
+npm run check
+```
 
-## Important implementation notes
+## Optional TURN setup
 
-- The current room registry is in memory. Active rooms and membership are lost when the server restarts; this project does not currently use a persistent database.
-- The configured ICE server is a public STUN server. Some restrictive networks may require a TURN server for reliable connectivity.
-- Microphone and camera access require a secure browser context: HTTPS in deployment, or localhost during local development.
-- WebRTC media is peer-to-peer; Socket.IO is used for signalling and chat, not for transporting the media stream.
-- The application is currently designed for small rooms. Each participant establishes a peer connection with other participants, so mesh traffic grows as room size increases.
+The application can request ICE server configuration from the server endpoint `/api/turn-servers`. Configure these environment variables on the server:
+
+- `METERED_APP_NAME`: Metered application/subdomain name.
+- `METERED_TURN_API_KEY`: Metered credential-scoped TURN API key.
+
+Do not commit TURN keys or account-wide secrets to GitHub. The endpoint returns `503` when TURN is not configured; the browser then retains its public STUN fallback. Configure and test credentials with your Metered account before expecting relay connectivity.
 
 ## Deployment
 
-Deploy the Node.js application on a host that supports long-lived WebSocket connections. Configure the service to run `npm start` and expose the assigned `PORT`. Use an HTTPS domain, configure a TURN service if needed, and set `CLIENT_ORIGIN` to the deployed origin when restricting cross-origin Socket.IO access.
+The Render blueprint is in `render.yaml`.
 
-A live demo is not currently configured in this repository.
+- Build command: `npm install`
+- Start command: `npm start`
+- Health check path: `/health`
+- Runtime: Node.js
+
+Live URL: https://voice-collaboration-engine.onrender.com
+
+The Render service must have its health-check setting confirmed in the dashboard. TURN environment variables are optional and should only be added after obtaining valid provider credentials.
 
 ## Health check
 
-Once the server is running, visit:
+Request:
 
-`GET /health`
+```http
+GET /health
+```
 
 Expected response:
 
@@ -81,10 +111,24 @@ Expected response:
 }
 ```
 
-## Limitations / future improvements
+## Known limitations
 
-- Persistent room and user state.
-- TURN server configuration for difficult NAT/firewall environments.
-- Automated unit and browser-based integration tests.
-- Improved reconnect and WebRTC negotiation handling.
-- Production-grade rate limiting and abuse protection.
+- Room membership is stored in memory and is lost when the server restarts.
+- The app uses a peer-to-peer mesh. Network and CPU usage increase as room size grows; it is intended for small rooms.
+- Restrictive NATs and firewalls may require a working TURN service.
+- Browser microphone/camera access requires HTTPS in deployment or localhost in development.
+- Automated browser integration tests and persistent room storage are not currently included.
+- Reconnection and production abuse/rate-limit protections can be improved.
+
+## Suggested live-demo checklist
+
+- Open the live URL in two separate browsers/devices.
+- Create a room on one device and join using its invite link on the other.
+- Confirm both participants appear in the room.
+- Test two-way audio, mute/unmute, camera start/stop, and text chat.
+- Test a participant leaving and rejoining.
+- Test from a restrictive network to verify TURN relay candidates when TURN is configured.
+
+## License
+
+This project currently declares the ISC license in `package.json`.
