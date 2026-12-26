@@ -14,6 +14,38 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'voice-collaboration-engine' });
 });
+app.get('/api/turn-servers', async (_req, res) => {
+  const appName = process.env.METERED_APP_NAME;
+  const apiKey = process.env.METERED_TURN_API_KEY;
+
+  if (!appName || !apiKey) {
+    return res.status(503).json({ error: 'TURN service is not configured' });
+  }
+
+  try {
+    const endpoint = new URL(
+      `https://${appName}.metered.live/api/v1/turn/credentials`
+    );
+    endpoint.searchParams.set('apiKey', apiKey);
+    endpoint.searchParams.set('region', 'india');
+
+    const response = await fetch(endpoint);
+    if (!response.ok) {
+      return res.status(502).json({ error: 'Unable to retrieve TURN configuration' });
+    }
+
+    const iceServers = await response.json();
+    if (!Array.isArray(iceServers) || iceServers.length === 0) {
+      return res.status(502).json({ error: 'Invalid TURN configuration received' });
+    }
+
+    res.set('Cache-Control', 'no-store');
+    res.json({ iceServers });
+  } catch (error) {
+    console.error('TURN configuration error:', error.message);
+    res.status(502).json({ error: 'TURN configuration unavailable' });
+  }
+});
 app.use((_req, res) => res.status(404).sendFile(path.join(__dirname, 'public', 'index.html')));
 
 // Active room membership is intentionally in memory; rooms reset when the server restarts.
