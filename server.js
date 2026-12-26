@@ -85,12 +85,12 @@ io.on('connection', (socket) => {
       .replace(/[^A-Z0-9_-]/g, '')
       .slice(0, 32) || 'MAIN-ROOM';
     const cleanName = String(payload.username || 'Anonymous')
-      .replace(/[\\u0000-\\u001F\\u007F]/g, '')
+      .replace(/[\u0000-\u001F\u007F]/g, '')
       .trim()
       .slice(0, 24) || 'Anonymous';
     const avatar = typeof payload.avatar === 'string' &&
       payload.avatar.length <= 400000 &&
-      /^(OPERATOR|[A-Z0-9_-]+|data:image\\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+)$/.test(payload.avatar)
+      /^(OPERATOR|[A-Z0-9_-]+|data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+)$/.test(payload.avatar)
       ? payload.avatar
       : null;
 
