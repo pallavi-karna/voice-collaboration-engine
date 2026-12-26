@@ -666,6 +666,9 @@
   <script src="/socket.io/socket.io.js"></script>
   <script>
     const socket = io();
+    socket.on('room-error', ({ message } = {}) => {
+      alert(message || 'Unable to join this room.');
+    });
     let localStream = null;
     let isMuted = false;
     let isVideoActive = false;
