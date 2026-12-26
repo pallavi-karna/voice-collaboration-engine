@@ -20,5 +20,8 @@
   "dependencies": {
     "express": "^5.2.1",
     "socket.io": "^4.8.4"
+  },
+  "overrides": {
+    "ws": "^8.23.4"
   }
 }
