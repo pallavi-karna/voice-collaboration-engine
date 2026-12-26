@@ -9,7 +9,7 @@ if (inlineScripts.length === 0) {
 }
 
 for (const [index, match] of inlineScripts.entries()) {
-  new vm.Script(match[1], { filename: \`public/index.html:inline-script-\${index + 1}\` });
+  new vm.Script(match[1], { filename: 'public/index.html:inline-script-' + (index + 1) });
 }
 
-console.log(\`Client syntax check passed (\${inlineScripts.length} inline script).\`);
+console.log('Client syntax check passed (' + inlineScripts.length + ' inline script).');
