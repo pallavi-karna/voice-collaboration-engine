@@ -55,7 +55,7 @@ HTTP: browser loads public/ and calls /health or /api/turn-servers
 
 ## Run locally
 
-**Requirements:** Node.js 18 or later and npm.
+**Requirements:** Node.js 18 or later and npm. Use `npm ci` to install the exact dependency tree recorded in the lockfile.
 
 ```bash
 git clone https://github.com/pallavi-karna/voice-collaboration-engine.git
