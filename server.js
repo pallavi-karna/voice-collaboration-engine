@@ -1,91 +1,102 @@
+const path = require('path');
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
-
-app.use(express.static('public'));
-
-app.use((req, res) => {
-  res.status(404).redirect('/');
+const io = new Server(server, {
+  cors: { origin: process.env.CLIENT_ORIGIN || '*' },
+  maxHttpBufferSize: 1e6
 });
 
+app.use(express.static(path.join(__dirname, 'public')));
+app.get('/health', (_req, res) => {
+  res.json({ status: 'ok', service: 'voice-collaboration-engine' });
+});
+app.use((_req, res) => res.status(404).sendFile(path.join(__dirname, 'public', 'index.html')));
+
+// Active room membership is intentionally in memory; rooms reset when the server restarts.
 const activeRooms = new Map();
 
+function leaveCurrentRoom(socket) {
+  const roomId = socket.data.roomId;
+  if (!roomId) return;
+
+  const roomUsers = activeRooms.get(roomId);
+  if (roomUsers) {
+    roomUsers.delete(socket.id);
+    if (roomUsers.size === 0) activeRooms.delete(roomId);
+  }
+
+  socket.to(roomId).emit('user-left', socket.id);
+  socket.leave(roomId);
+  socket.data.roomId = null;
+}
+
 io.on('connection', (socket) => {
-  socket.on('join-room', ({ rawRoomId, username, avatar }) => {
-    const roomId = String(rawRoomId || 'main-room')
+  socket.on('join-room', (payload = {}) => {
+    leaveCurrentRoom(socket);
+
+    const roomId = String(payload.rawRoomId || 'MAIN-ROOM')
       .trim()
       .toUpperCase()
-      .replace(/[^A-Z0-9-_]/g, '')
-      .substring(0, 32) || 'MAIN-ROOM';
-
-    const cleanName = String(username || 'Anonymous')
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 32) || 'MAIN-ROOM';
+    const cleanName = String(payload.username || 'Anonymous')
       .trim()
-      .substring(0, 24) || 'Anonymous';
+      .slice(0, 24) || 'Anonymous';
+    const avatar = typeof payload.avatar === 'string' && payload.avatar.length <= 400000
+      ? payload.avatar
+      : null;
 
-    const userProfile = {
-      id: socket.id,
-      name: cleanName,
-      avatar: avatar || null
-    };
-
+    const userProfile = { id: socket.id, name: cleanName, avatar };
+    socket.data.roomId = roomId;
+    socket.data.userName = cleanName;
     socket.join(roomId);
 
-    if (!activeRooms.has(roomId)) {
-      activeRooms.set(roomId, new Map());
-    }
+    if (!activeRooms.has(roomId)) activeRooms.set(roomId, new Map());
     const roomUsers = activeRooms.get(roomId);
+    const existingPeers = [...roomUsers.values()];
+
     roomUsers.set(socket.id, userProfile);
-
-    // Notify others in room of new peer identity
-    socket.to(roomId).emit('user-joined', userProfile);
-
-    // Send existing peers in room to the newly connected client
-    const existingPeers = [];
-    roomUsers.forEach((peer, peerId) => {
-      if (peerId !== socket.id) existingPeers.push(peer);
-    });
     socket.emit('current-peers', existingPeers);
+    socket.to(roomId).emit('user-joined', userProfile);
+  });
 
-    // WebRTC signaling relay
-    socket.on('signal', (data) => {
-      if (!data || !data.target || !data.signal) return;
-      io.to(data.target).emit('signal', {
-        sender: socket.id,
-        signal: data.signal
-      });
-    });
+  socket.on('signal', (data = {}) => {
+    const roomId = socket.data.roomId;
+    if (!roomId || typeof data.target !== 'string' || !data.signal) return;
 
-    // Chat relay
-    socket.on('send-message', (data) => {
-      if (!data || typeof data.text !== 'string') return;
-      const cleanText = data.text.trim().substring(0, 500);
-      if (!cleanText) return;
+    // Only relay WebRTC signalling to a peer in the sender's current room.
+    const roomUsers = activeRooms.get(roomId);
+    if (!roomUsers || !roomUsers.has(data.target)) return;
 
-      io.to(roomId).emit('receive-message', {
-        senderId: socket.id,
-        senderName: cleanName,
-        text: cleanText,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      });
-    });
-
-    socket.on('disconnect', () => {
-      if (activeRooms.has(roomId)) {
-        activeRooms.get(roomId).delete(socket.id);
-        if (activeRooms.get(roomId).size === 0) {
-          activeRooms.delete(roomId);
-        }
-      }
-      socket.to(roomId).emit('user-left', socket.id);
+    io.to(data.target).emit('signal', {
+      sender: socket.id,
+      signal: data.signal
     });
   });
+
+  socket.on('send-message', (data = {}) => {
+    const roomId = socket.data.roomId;
+    if (!roomId || typeof data.text !== 'string') return;
+
+    const cleanText = data.text.trim().slice(0, 500);
+    if (!cleanText) return;
+
+    io.to(roomId).emit('receive-message', {
+      senderId: socket.id,
+      senderName: socket.data.userName || 'Anonymous',
+      text: cleanText,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    });
+  });
+
+  socket.on('disconnect', () => leaveCurrentRoom(socket));
 });
 
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT) || 5000;
 server.listen(PORT, () => {
-  console.log(`Server listening on port ${PORT}`);
+  console.log(`Voice Collaboration Engine listening on port ${PORT}`);
 });
