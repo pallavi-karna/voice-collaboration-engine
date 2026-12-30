@@ -19,6 +19,33 @@ app.use((req, res, next) => {
   next();
 });
 
+// Return this app's Metered TURN ICE server configuration without exposing the API key to the browser.
+app.get('/api/ice-servers', async (_req, res) => {
+  const appName = process.env.METERED_APP_NAME;
+  const apiKey = process.env.METERED_TURN_API_KEY;
+  if (!appName || !apiKey) {
+    return res.status(503).json({ error: 'TURN service is not configured.' });
+  }
+
+  try {
+    const endpoint = new URL(`https://${appName}.metered.live/api/v1/turn/credentials`);
+    endpoint.searchParams.set('apiKey', apiKey);
+    const response = await fetch(endpoint);
+    if (!response.ok) {
+      console.error('Metered TURN credential request failed:', response.status);
+      return res.status(502).json({ error: 'Unable to retrieve TURN configuration.' });
+    }
+    const iceServers = await response.json();
+    if (!Array.isArray(iceServers) || iceServers.length === 0) {
+      return res.status(502).json({ error: 'Metered returned an invalid TURN configuration.' });
+    }
+    return res.json(iceServers);
+  } catch (error) {
+    console.error('Metered TURN configuration error:', error.message);
+    return res.status(502).json({ error: 'Unable to retrieve TURN configuration.' });
+  }
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'voice-collaboration-engine' });
