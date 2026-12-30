@@ -1061,11 +1061,24 @@
         }
       };
 
+      // Adding a camera track after the initial audio call requires a new
+      // offer/answer exchange. This handler also covers later track changes.
+      pc.onnegotiationneeded = async () => {
+        try {
+          if (pc.signalingState !== 'stable') return;
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          socket.emit('signal', { target: targetId, signal: pc.localDescription });
+        } catch (error) {
+          console.error('WebRTC negotiation failed:', error);
+        }
+      };
+
       if (initiator) {
-        pc.createOffer().then(offer => {
-          pc.setLocalDescription(offer);
-          socket.emit('signal', { target: targetId, signal: offer });
-        });
+        pc.createOffer()
+          .then(offer => pc.setLocalDescription(offer))
+          .then(() => socket.emit('signal', { target: targetId, signal: pc.localDescription }))
+          .catch(error => console.error('Initial WebRTC offer failed:', error));
       }
 
       return pc;
@@ -1087,16 +1100,27 @@
       let pc = peerConnections.get(sender);
       if (!pc) pc = setupPeerConnection(sender, false);
 
-      if (signal.type === 'offer') {
-        await pc.setRemoteDescription(new RTCSessionDescription(signal));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        socket.emit('signal', { target: sender, signal: answer });
-      } else if (signal.type === 'answer') {
-        await pc.setRemoteDescription(new RTCSessionDescription(signal));
-      } else if (signal.candidate) {
-        await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+      try {
+        if (signal.type === 'offer') {
+          await pc.setRemoteDescription(new RTCSessionDescription(signal));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          socket.emit('signal', { target: sender, signal: pc.localDescription });
+        } else if (signal.type === 'answer') {
+          await pc.setRemoteDescription(new RTCSessionDescription(signal));
+        } else if (signal.candidate) {
+          await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+        }
+      } catch (error) {
+        console.error('WebRTC signalling error:', error);
       }
+    });
+
+    socket.on('room-error', (payload = {}) => {
+      const message = typeof payload.message === 'string'
+        ? payload.message
+        : 'Unable to join this room.';
+      alert(message);
     });
 
     socket.on('user-left', (peerId) => {
