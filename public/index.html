@@ -694,6 +694,7 @@
     const peerConnections = new Map();
     const peerBlocks = new Map();
     const pendingIceCandidates = new Map();
+    const peerNegotiationStates = new Map();
     const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
     async function loadIceServers() {
@@ -1068,10 +1069,8 @@
       peerConnections.set(targetId, pc);
       pendingIceCandidates.set(targetId, []);
       // The participant who joined later is polite and rolls back on offer collisions.
-      const polite = !initiator;
-      let makingOffer = false;
-      let ignoreOffer = false;
-      let isSettingRemoteAnswerPending = false;
+      const negotiationState = { polite: !initiator, makingOffer: false, ignoreOffer: false, isSettingRemoteAnswerPending: false };
+      peerNegotiationStates.set(targetId, negotiationState);
 
       localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
 
@@ -1125,13 +1124,13 @@
 
       pc.onnegotiationneeded = async () => {
         try {
-          makingOffer = true;
+          negotiationState.makingOffer = true;
           await pc.setLocalDescription();
           socket.emit('signal', { target: targetId, signal: pc.localDescription });
         } catch (error) {
           console.error('WebRTC negotiation failed:', error);
         } finally {
-          makingOffer = false;
+          negotiationState.makingOffer = false;
         }
       };
 
@@ -1160,24 +1159,25 @@
     socket.on('signal', async ({ sender, signal }) => {
       let pc = peerConnections.get(sender);
       if (!pc) pc = setupPeerConnection(sender, false);
+      const negotiationState = peerNegotiationStates.get(sender);
 
       try {
         if (signal.type === 'offer' || signal.type === 'answer') {
-          const readyForOffer = !makingOffer &&
-            (pc.signalingState === 'stable' || isSettingRemoteAnswerPending);
+          const readyForOffer = !negotiationState.makingOffer &&
+            (pc.signalingState === 'stable' || negotiationState.isSettingRemoteAnswerPending);
           const offerCollision = signal.type === 'offer' && !readyForOffer;
-          ignoreOffer = !polite && offerCollision;
-          if (ignoreOffer) {
+          negotiationState.ignoreOffer = !negotiationState.polite && offerCollision;
+          if (negotiationState.ignoreOffer) {
             console.warn('Ignoring colliding offer from:', sender);
             return;
           }
 
-          isSettingRemoteAnswerPending = signal.type === 'answer';
-          if (offerCollision && polite) {
+          negotiationState.isSettingRemoteAnswerPending = signal.type === 'answer';
+          if (offerCollision && negotiationState.polite) {
             await pc.setLocalDescription({ type: 'rollback' });
           }
           await pc.setRemoteDescription(new RTCSessionDescription(signal));
-          isSettingRemoteAnswerPending = false;
+          negotiationState.isSettingRemoteAnswerPending = false;
           await flushPendingIceCandidates(sender, pc);
 
           if (signal.type === 'offer') {
@@ -1189,7 +1189,7 @@
             try {
               await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
             } catch (error) {
-              if (!ignoreOffer) throw error;
+              if (!negotiationState.ignoreOffer) throw error;
             }
           } else {
             const queued = pendingIceCandidates.get(sender) || [];
@@ -1213,6 +1213,7 @@
       if (peerConnections.has(peerId)) {
         peerConnections.get(peerId).close();
         peerConnections.delete(peerId);
+        peerNegotiationStates.delete(peerId);
       }
       if (peerBlocks.has(peerId)) {
         peerBlocks.get(peerId).block.remove();
