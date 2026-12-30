@@ -696,6 +696,21 @@
     const pendingIceCandidates = new Map();
     const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
+    async function loadIceServers() {
+      try {
+        const response = await fetch('/api/ice-servers');
+        if (!response.ok) throw new Error(`TURN configuration request failed: ${response.status}`);
+        const iceServers = await response.json();
+        if (!Array.isArray(iceServers) || iceServers.length === 0) {
+          throw new Error('TURN configuration was empty.');
+        }
+        rtcConfig.iceServers = iceServers;
+        console.info('Metered TURN configuration loaded.');
+      } catch (error) {
+        console.warn('Using STUN fallback; TURN configuration unavailable:', error.message);
+      }
+    }
+
     // DOM Elements
     const entryModal = document.getElementById('entryModal');
     const tabCreate = document.getElementById('tabCreate');
@@ -850,6 +865,7 @@
       selfAvatarFallback.innerHTML = getAvatarMarkup(customAvatarBase64 || selectedAvatarKey);
 
       try {
+        await loadIceServers();
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         attachVoiceDetector(localStream, selfAvatarFallback, true);
 
