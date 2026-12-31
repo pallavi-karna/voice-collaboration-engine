@@ -1,33 +1,47 @@
 # Voice Collaboration Engine
 
-A browser-based real-time collaboration application for room-based voice/video communication and text chat. It uses **WebRTC** for peer-to-peer media, **Socket.IO** for room coordination and signalling, and **Node.js + Express** to serve the application.
+A browser-based real-time collaboration app that lets participants create or join a room for live audio, optional video, and text chat. The project combines **WebRTC** for peer-to-peer media, **Socket.IO** for room events and signalling, and **Node.js + Express** for the application server.
 
-## Live demo
+## Live application
 
 **[Open Voice Collaboration Engine](https://voice-collaboration-engine.onrender.com)**
 
-The hosted app is deployed on Render. Browser microphone and camera permissions are required to use media features. For a two-person call, open the demo in two browser windows or on two devices and join the same room code.
+The application is hosted on Render. Allow microphone and camera permissions when prompted. To try a call, open the app on two devices (or in two separate browser profiles), create a room on one device, and join the same room from the other.
 
 ## Features
 
-- Create a room or join an existing room using a room code.
-- Share a room link so another participant can join directly.
-- Peer-to-peer audio communication through WebRTC.
+- Create a room or join an existing room with a room code.
+- Share a room link to invite another participant.
+- Real-time peer-to-peer audio communication.
 - Optional camera sharing with start/stop controls.
-- In-room text chat through Socket.IO.
-- Mute/unmute microphone controls.
+- Microphone mute and unmute controls.
+- In-room text chat.
 - Built-in avatar selection and custom avatar upload.
-- Participant updates when peers join or leave.
+- Participant join/leave updates.
+- STUN/TURN ICE configuration using Metered for connectivity across a wider range of networks.
+- Basic server response headers, input normalization, room-size limits, and a health endpoint.
 
 ## Technology stack
 
-| Technology | Purpose |
+| Technology | Role |
 |---|---|
-| Node.js | JavaScript runtime for the server |
-| Express.js | Serves the web client and health endpoint |
-| Socket.IO | Room events, chat messages and WebRTC signalling |
-| WebRTC | Peer-to-peer audio/video streams |
-| HTML, CSS, JavaScript | Browser interface and client-side logic |
+| HTML5, CSS3, JavaScript | Browser interface and client-side application logic |
+| Node.js | JavaScript runtime |
+| Express.js | HTTP server, static files, and ICE configuration endpoint |
+| Socket.IO | Room management, chat events, and WebRTC signalling |
+| WebRTC | Peer-to-peer audio/video communication |
+| STUN / TURN (Metered) | ICE candidate discovery and media relay when direct connectivity is unavailable |
+| GitHub Actions | Automated syntax checks |
+| Render | Application hosting and deployment |
+
+## How it works
+
+1. Express serves the browser application from the `public` directory.
+2. A participant creates or joins a room. The browser requests microphone access and sends a `join-room` event through Socket.IO.
+3. The server maintains active room membership and notifies existing participants when someone joins or leaves.
+4. The browser obtains ICE server configuration from the server-side `/api/ice-servers` endpoint. The Metered API key remains on the server and is not sent to the browser.
+5. Participants exchange WebRTC offers, answers, and ICE candidates through Socket.IO. The client uses a perfect-negotiation pattern to handle simultaneous offer creation.
+6. Once ICE and session negotiation succeed, media travels between participants over WebRTC. Socket.IO carries signalling and chat events, not the audio/video stream.
 
 ## Run locally
 
@@ -46,39 +60,42 @@ The hosted app is deployed on Render. Browser microphone and camera permissions 
    npm install
    ```
 
-3. Start the server:
+3. (Optional) Configure Metered TURN credentials. Create a `.env` file only if you use a local environment-variable loader, or set the variables in your shell. The application reads:
+
+   ```text
+   METERED_APP_NAME=your-metered-app-name
+   METERED_TURN_API_KEY=your-metered-api-key
+   ```
+
+   Keep the API key private. Do not commit it or place it in browser-side JavaScript. If these variables are unavailable, the client retains its public STUN fallback, which may not work on every network.
+
+4. Start the server:
 
    ```bash
    npm start
    ```
 
-4. Open [http://localhost:5000](http://localhost:5000).
+5. Open [http://localhost:5000](http://localhost:5000).
 
-Use two browser windows or two devices to test room joining, chat and media connections. Allow microphone/camera permissions when prompted. Microphone and camera access require HTTPS in deployment or localhost during local development.
+Microphone and camera access are available on localhost for development and require HTTPS when deployed. Use two browser windows or two devices to test a call.
 
-## How it works
+## Configuration and API
 
-1. Express serves the static client from the `public` directory.
-2. A participant creates or joins a room. The browser requests microphone permission and emits a `join-room` event through Socket.IO.
-3. The server tracks active room members in an in-memory `Map` and notifies participants when peers join or leave.
-4. Peers exchange WebRTC offers, answers and ICE candidates through Socket.IO signalling events.
-5. After negotiation, audio/video media flows peer-to-peer. Socket.IO carries room events, signalling and chat messages, not the media stream.
+### Environment variables
 
-## Deployment
+| Variable | Description |
+|---|---|
+| `PORT` | HTTP port. Render supplies this automatically; local default is `5000`. |
+| `METERED_APP_NAME` | Metered application subdomain/name. |
+| `METERED_TURN_API_KEY` | Secret API key used by the server to request ICE credentials. |
 
-The application is configured for Render using `render.yaml`. The service runs `npm install` during the build and `npm start` to launch the Express server. Render provides the `PORT` environment variable.
-
-For reliable peer connectivity on restrictive networks, configure a TURN provider and supply its credentials through server-side environment variables. Do not expose TURN provider secrets in browser code or commit them to the repository.
-
-## Health check
-
-The server exposes:
+### Health check
 
 ```http
 GET /health
 ```
 
-Expected response:
+Example response:
 
 ```json
 {
@@ -87,13 +104,42 @@ Expected response:
 }
 ```
 
-## Current architecture notes
+### ICE configuration
 
-- Room membership is held in server memory and is reset when the process restarts.
-- The app uses a peer-to-peer mesh topology intended for small rooms; each participant establishes a connection with each other participant.
-- STUN helps peers discover public-facing network addresses. Some NAT/firewall combinations require a TURN relay.
-- This repository includes the source and deployment configuration; actual media quality depends on browser permissions, network conditions and ICE connectivity.
+```http
+GET /api/ice-servers
+```
+
+The endpoint requests the current ICE server configuration from Metered and returns it to the browser. It returns a service error if the TURN configuration is missing or the provider request fails. The API key is never included in the response.
+
+## Quality checks
+
+Run the repository's syntax checks with:
+
+```bash
+npm run check
+```
+
+The check validates the server JavaScript and parses the inline client script. GitHub Actions runs this check on pushes and pull requests.
+
+## Deployment
+
+The project includes a Render Blueprint configuration in `render.yaml`. Connect the GitHub repository to Render and configure the following secret environment variables in the web service's Environment settings:
+
+- `METERED_APP_NAME`
+- `METERED_TURN_API_KEY`
+
+Render supplies `PORT`. Keep secrets in Render's environment settings; never commit them to GitHub. A new deployment is triggered when the configured branch is updated.
+
+## Architecture and current limitations
+
+- **Small-room mesh:** Each participant creates a peer connection to every other participant. This is suitable for small rooms but becomes more bandwidth- and CPU-intensive as the room grows. The server currently limits a room to eight participants; this is not a guarantee of smooth media at that size.
+- **In-memory room state:** Room membership is stored in the Node.js process memory. Restarting or scaling to multiple server instances will require shared state and a Socket.IO adapter.
+- **No account system:** The current app uses display names and room codes; it does not implement persistent user accounts or authenticated room access.
+- **Network-dependent media:** TURN improves connectivity on restrictive networks, but cannot guarantee a successful call on every device, browser, firewall, or network.
+- **Mobile lifecycle:** Backgrounding a browser tab, switching apps, battery-saving settings, and mobile permission behaviour can interrupt media. Automatic reconnection and robust recovery after network changes are future improvements.
+- **Production hardening:** Before public, large-scale use, add authenticated/private rooms, rate limiting and abuse controls, observability, stronger automated browser tests, and a scalable SFU-based media architecture.
 
 ## Repository
 
-[GitHub source code](https://github.com/pallavi-karna/voice-collaboration-engine)
+[View the source code on GitHub](https://github.com/pallavi-karna/voice-collaboration-engine)
